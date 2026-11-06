@@ -26,6 +26,10 @@ exports.register = async (req, res) => {
 exports.login = (req, res) => {
     const { email, password } = req.body;
 
+    if (!email || !password) {
+        return res.status(400).json({ error: "Email and password are required" });
+    }
+
     db.query(
         "SELECT * FROM users WHERE email = ?",
         [email],
@@ -47,11 +51,31 @@ exports.login = (req, res) => {
             
             req.session.userId = user.id;
 
-            res.json({ message: "Login successful" });
+            res.json({
+                message: "Login successful",
+                user: { id: user.id, username: user.username, email: user.email }
+            });
         }
     );
 };
 
+exports.me = (req, res) => {
+    db.query(
+        "SELECT id, username, email FROM users WHERE id = ?",
+        [req.session.userId],
+        (err, results) => {
+            if (err) return res.status(500).json({ error: err.message });
+
+            if (results.length === 0) {
+                return req.session.destroy(() => {
+                    res.status(401).json({ error: "Unauthorized" });
+                });
+            }
+
+            res.json({ user: results[0] });
+        }
+    );
+};
 
 exports.logout = (req, res) => {
     req.session.destroy(() => {
