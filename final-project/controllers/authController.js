@@ -1,21 +1,47 @@
 const db = require("../db");
 const bcrypt = require("bcrypt");
 
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 exports.register = async (req, res) => {
-    const { username, email, password } = req.body;
+    const { username, email, password } = req.body ?? {};
 
-    if (!username || ! email || !password) {
-        return res.status(400).json({ error: "All fields required" });
+    if (
+        typeof username !== "string" ||
+        typeof email !== "string" ||
+        typeof password !== "string"
+    ) {
+        return res.status(400).json({ error: "Username, email, and password are required" });
+    }
+
+    const cleanUsername = username.trim();
+    const cleanEmail = email.trim();
+
+    if (cleanUsername.length < 3 || cleanUsername.length > 50) {
+        return res.status(400).json({ error: "Username must be 3 to 50 characters" });
+    }
+
+    if (cleanEmail.length > 100 || !EMAIL_PATTERN.test(cleanEmail)) {
+        return res.status(400).json({ error: "Please enter a valid email address" });
+    }
+
+    if (password.length < 8 || password.length > 72) {
+        return res.status(400).json({ error: "Password must be 8 to 72 characters" });
     }
 
     const hashedPassword = await bcrypt.hash(password, 10);
 
     db.query(
         "INSERT INTO users (username, email, password_hash) VALUES (?, ?, ?)",
-        [username, email, hashedPassword],
-        (err, result) => {
-            if (err) return res.status(500).json({ error: err.message });
+        [cleanUsername, cleanEmail, hashedPassword],
+        (err) => {
+            if (err) {
+                if (err.code === "ER_DUP_ENTRY") {
+                    return res.status(409).json({ error: "That username or email is already in use" });
+                }
+                console.error("Registration failed:", err);
+                return res.status(500).json({ error: "Could not create account" });
+            }
 
             res.status(201).json({ message: "User registered" });
         }
