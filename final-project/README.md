@@ -14,7 +14,7 @@ A backend API for managing recipes with user authentication and authorization.
    DB_HOST=localhost
    DB_USER=root
    DB_PASSWORD=yourpassword
-   DB_NAME=recipe_db
+   DB_NAME=name_db
 
 4. Start server:
    node server.js
