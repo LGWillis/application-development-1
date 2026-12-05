@@ -8,5 +8,6 @@ router.use(requireAuth);
 router.post("/", orderController.createOrder);
 router.get("/", orderController.getMyOrders);
 router.get("/:id", orderController.getOrderById);
+router.patch("/:id", orderController.cancelOrder);
 
 module.exports = router;
