@@ -52,53 +52,63 @@ exports.createOrder = (req, res) => {
         );
         const total = totalCents / 100;
 
-        db.beginTransaction((err) => {
+        // A transaction must run on one dedicated connection from the pool
+        db.getConnection((err, connection) => {
             if (err) return res.status(500).json({ error: err.message });
 
-            db.query(
-                "INSERT INTO orders (user_id, total) VALUES (?, ?)",
-                [req.session.userId, total],
-                (err, orderResult) => {
-                    if (err) {
-                        return db.rollback(() => res.status(500).json({ error: err.message }));
-                    }
+            const fail = (error) => {
+                connection.rollback(() => {
+                    connection.release();
+                    res.status(500).json({ error: error.message });
+                });
+            };
 
-                    const orderId = orderResult.insertId;
-                    const itemRows = items.map((item) => [
-                        orderId,
-                        item.cookieId,
-                        item.quantity,
-                        priceCentsById[item.cookieId] / 100
-                    ]);
-
-                    db.query(
-                        "INSERT INTO order_items (order_id, cookie_id, quantity, unit_price) VALUES ?",
-                        [itemRows],
-                        (err) => {
-                            if (err) {
-                                return db.rollback(() => res.status(500).json({ error: err.message }));
-                            }
-
-                            db.commit((err) => {
-                                if (err) {
-                                    return db.rollback(() => res.status(500).json({ error: err.message }));
-                                }
-
-                                res.status(201).json({
-                                    id: orderId,
-                                    total,
-                                    status: "placed",
-                                    items: itemRows.map(([, cookieId, quantity, unitPrice]) => ({
-                                        cookieId,
-                                        quantity,
-                                        unitPrice
-                                    }))
-                                });
-                            });
-                        }
-                    );
+            connection.beginTransaction((err) => {
+                if (err) {
+                    connection.release();
+                    return res.status(500).json({ error: err.message });
                 }
-            );
+
+                connection.query(
+                    "INSERT INTO orders (user_id, total) VALUES (?, ?)",
+                    [req.session.userId, total],
+                    (err, orderResult) => {
+                        if (err) return fail(err);
+
+                        const orderId = orderResult.insertId;
+                        const itemRows = items.map((item) => [
+                            orderId,
+                            item.cookieId,
+                            item.quantity,
+                            priceCentsById[item.cookieId] / 100
+                        ]);
+
+                        connection.query(
+                            "INSERT INTO order_items (order_id, cookie_id, quantity, unit_price) VALUES ?",
+                            [itemRows],
+                            (err) => {
+                                if (err) return fail(err);
+
+                                connection.commit((err) => {
+                                    if (err) return fail(err);
+
+                                    connection.release();
+                                    res.status(201).json({
+                                        id: orderId,
+                                        total,
+                                        status: "placed",
+                                        items: itemRows.map(([, cookieId, quantity, unitPrice]) => ({
+                                            cookieId,
+                                            quantity,
+                                            unitPrice
+                                        }))
+                                    });
+                                });
+                            }
+                        );
+                    }
+                );
+            });
         });
     });
 };
