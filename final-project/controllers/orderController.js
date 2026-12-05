@@ -87,6 +87,7 @@ exports.createOrder = (req, res) => {
                                 res.status(201).json({
                                     id: orderId,
                                     total,
+                                    status: "placed",
                                     items: itemRows.map(([, cookieId, quantity, unitPrice]) => ({
                                         cookieId,
                                         quantity,
@@ -104,7 +105,7 @@ exports.createOrder = (req, res) => {
 
 exports.getMyOrders = (req, res) => {
     db.query(
-        "SELECT id, total, created_at FROM orders WHERE user_id = ? ORDER BY created_at DESC, id DESC",
+        "SELECT id, total, status, created_at FROM orders WHERE user_id = ? ORDER BY created_at DESC, id DESC",
         [req.session.userId],
         (err, results) => {
             if (err) return res.status(500).json({ error: err.message });
@@ -113,6 +114,7 @@ exports.getMyOrders = (req, res) => {
                 results.map((order) => ({
                     id: order.id,
                     total: Number(order.total),
+                    status: order.status,
                     createdAt: order.created_at
                 }))
             );
@@ -124,7 +126,7 @@ exports.getOrderById = (req, res) => {
     const { id } = req.params;
 
     db.query(
-        "SELECT id, user_id, total, created_at FROM orders WHERE id = ?",
+        "SELECT id, user_id, total, status, created_at FROM orders WHERE id = ?",
         [id],
         (err, orders) => {
             if (err) return res.status(500).json({ error: err.message });
@@ -151,12 +153,58 @@ exports.getOrderById = (req, res) => {
                     res.json({
                         id: order.id,
                         total: Number(order.total),
+                        status: order.status,
                         createdAt: order.created_at,
                         items: items.map((item) => ({
                             ...item,
                             unitPrice: Number(item.unitPrice)
                         }))
                     });
+                }
+            );
+        }
+    );
+};
+
+exports.cancelOrder = (req, res) => {
+    const { id } = req.params;
+    const { status } = req.body ?? {};
+
+    if (status !== "cancelled") {
+        return res.status(400).json({ error: 'Only { "status": "cancelled" } is supported' });
+    }
+
+    db.query(
+        "SELECT id, user_id, status FROM orders WHERE id = ?",
+        [id],
+        (err, orders) => {
+            if (err) return res.status(500).json({ error: err.message });
+
+            if (orders.length === 0) {
+                return res.status(404).json({ error: "Order not found" });
+            }
+
+            const order = orders[0];
+
+            if (order.user_id !== req.session.userId) {
+                return res.status(403).json({ error: "Forbidden" });
+            }
+
+            if (order.status === "cancelled") {
+                return res.status(409).json({ error: "Order is already cancelled" });
+            }
+
+            db.query(
+                "UPDATE orders SET status = 'cancelled' WHERE id = ? AND status = 'placed'",
+                [id],
+                (err, result) => {
+                    if (err) return res.status(500).json({ error: err.message });
+
+                    if (result.affectedRows === 0) {
+                        return res.status(409).json({ error: "Order could not be cancelled" });
+                    }
+
+                    res.json({ id: order.id, status: "cancelled" });
                 }
             );
         }
